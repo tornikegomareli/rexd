@@ -939,3 +939,151 @@ func TestUpdateLinkOnlyWhenTheFolderChanged(t *testing.T) {
 		t.Fatalf("the folder changed: %+v, %v", results, err)
 	}
 }
+
+// stackRepo makes a git repository with a file at its top that both plugins
+// read when they build: a plugin at its top, and one in the folder part.
+func stackRepo(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	build := "\n[[build]]\nrun = [\"cp\", \"%s\", \"built.txt\"]\n"
+	write(t, filepath.Join(repo, "shared.txt"), "shared")
+	write(t, filepath.Join(repo, "rex-plugin.toml"), "id = \"acme.stack\"\nname = \"Stack\"\nversion = \"1.0\"\nconfig = \"rex/config.lua\"\n"+fmt.Sprintf(build, "shared.txt"))
+	write(t, filepath.Join(repo, "rex/config.lua"), "-- stack")
+	write(t, filepath.Join(repo, "part/rex-plugin.toml"), "id = \"acme.part\"\nname = \"Part\"\nversion = \"1.0\"\nconfig = \"rex/config.lua\"\n"+fmt.Sprintf(build, "../shared.txt"))
+	write(t, filepath.Join(repo, "part/rex/config.lua"), "-- part one")
+	runGit(t, repo, "init", "-q", "-b", "main")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-q", "-m", "first")
+	return repo
+}
+
+func TestInstallAPluginInAFolderOfARepository(t *testing.T) {
+	e := newEnv(t)
+	repo := stackRepo(t)
+	plugin, err := e.m.Install(context.Background(), Source{Kind: state.KindGit, Location: "file://" + repo, Path: "part"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plugin.ID != "acme.part" || plugin.Path != "part" || e.state().Plugins["acme.part"].Path != "part" {
+		t.Errorf("plugin = %+v", plugin)
+	}
+	dir := e.dirs.Plugin("acme.part")
+	// The build ran in the folder, with the rest of the repository beside it.
+	if got := read(t, filepath.Join(dir, "built.txt")); got != "shared" {
+		t.Errorf("built.txt = %q", got)
+	}
+	if got := read(t, filepath.Join(dir, "..", "acme.part.repo", "shared.txt")); got != "shared" {
+		t.Errorf("the clone holds the whole repository: %q", got)
+	}
+	if got := read(t, e.layout.Module("acme.part")); got != "-- part one" {
+		t.Errorf("module = %q", got)
+	}
+}
+
+func TestInstallAPluginInAMissingFolder(t *testing.T) {
+	e := newEnv(t)
+	repo := stackRepo(t)
+	_, err := e.m.Install(context.Background(), Source{Kind: state.KindGit, Location: "file://" + repo, Path: "nope"})
+	if err == nil || !strings.Contains(err.Error(), "has no folder nope") {
+		t.Fatalf("err = %v", err)
+	}
+	missing(t, e.dirs.Plugin("acme.part"))
+}
+
+func TestUpdateAPluginInAFolder(t *testing.T) {
+	e := newEnv(t)
+	repo := stackRepo(t)
+	if _, err := e.m.Install(context.Background(), Source{Kind: state.KindGit, Location: "file://" + repo, Path: "part"}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(repo, "part/rex/config.lua"), "-- part two")
+	write(t, filepath.Join(repo, "shared.txt"), "shared two")
+	runGit(t, repo, "commit", "-q", "-am", "two")
+
+	results, err := e.m.Update(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || !results[0].Changed {
+		t.Fatalf("results = %+v", results)
+	}
+	dir := e.dirs.Plugin("acme.part")
+	if got := read(t, filepath.Join(dir, "rex/config.lua")); got != "-- part two" {
+		t.Errorf("plugin file = %q", got)
+	}
+	if got := read(t, filepath.Join(dir, "built.txt")); got != "shared two" {
+		t.Errorf("built.txt = %q", got)
+	}
+	if got := read(t, e.layout.Module("acme.part")); got != "-- part two" {
+		t.Errorf("module = %q", got)
+	}
+	// The folder still links into the clone, which is the new commit's.
+	if info, err := os.Lstat(dir); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the plugin's folder is not a link into the clone: %v", err)
+	}
+	if got := read(t, filepath.Join(dir+".repo", "shared.txt")); got != "shared two" {
+		t.Errorf("the clone's shared.txt = %q", got)
+	}
+}
+
+func TestRemoveAPluginInAFolderRemovesItsClone(t *testing.T) {
+	e := newEnv(t)
+	repo := stackRepo(t)
+	if _, err := e.m.Install(context.Background(), Source{Kind: state.KindGit, Location: "file://" + repo, Path: "part"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.Remove(context.Background(), "acme.part"); err != nil {
+		t.Fatal(err)
+	}
+	missing(t, e.dirs.Plugin("acme.part"))
+	missing(t, e.dirs.Plugin("acme.part")+".repo")
+}
+
+func TestARepositoryAndAPluginInItsFolderCannotBothBeInstalled(t *testing.T) {
+	e := newEnv(t)
+	repo := stackRepo(t)
+	whole := Source{Kind: state.KindGit, Location: "file://" + repo}
+	part := Source{Kind: state.KindGit, Location: "file://" + repo, Path: "part"}
+	if _, err := e.m.Install(context.Background(), whole); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.m.Install(context.Background(), part)
+	if err == nil || !strings.Contains(err.Error(), "acme.stack") {
+		t.Fatalf("a part beside its whole repository: err = %v", err)
+	}
+	if err := e.m.Remove(context.Background(), "acme.stack"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.Install(context.Background(), part); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.m.Install(context.Background(), whole)
+	if err == nil || !strings.Contains(err.Error(), "acme.part") {
+		t.Fatalf("a whole repository beside its part: err = %v", err)
+	}
+}
+
+func TestTheLockKeepsTheFolder(t *testing.T) {
+	e := newEnv(t)
+	repo := stackRepo(t)
+	if _, err := e.m.Install(context.Background(), Source{Kind: state.KindGit, Location: "file://" + repo, Path: "part"}); err != nil {
+		t.Fatal(err)
+	}
+	if lock := read(t, e.layout.Lock()); !strings.Contains(lock, `"path": "part"`) {
+		t.Fatalf("lock:\n%s", lock)
+	}
+	if err := e.m.Remove(context.Background(), "acme.part"); err != nil {
+		t.Fatal(err)
+	}
+	// A sync on another machine installs the part from the lock.
+	write(t, e.layout.Lock(), fmt.Sprintf(`{"plugins": {"acme.part": {"source": "file://%s", "commit": %q, "path": "part"}}}`, repo, runGit(t, repo, "rev-parse", "HEAD")))
+	if _, err := e.m.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.state().Plugins["acme.part"]; got == nil || got.Path != "part" {
+		t.Fatalf("after sync: %+v", got)
+	}
+	if got := read(t, filepath.Join(e.dirs.Plugin("acme.part"), "built.txt")); got != "shared" {
+		t.Errorf("built.txt = %q", got)
+	}
+}

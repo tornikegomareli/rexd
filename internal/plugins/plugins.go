@@ -313,6 +313,12 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 		return nil, err
 	}
 	defer cleanup()
+	clone := work
+	if src.Path != "" {
+		if work, err = pluginFolder(clone, src.Path); err != nil {
+			return nil, fmt.Errorf("%s has no folder %s", src.Location, src.Path)
+		}
+	}
 
 	// The working copy has a temporary name, so errors name the source.
 	man, err := m.describe(work, src.Location, commit)
@@ -321,6 +327,9 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 	}
 	if _, exists := current.Plugins[man.ID]; exists {
 		return nil, fmt.Errorf(`%s is already installed; use "rexd update %s", or remove it first`, man.ID, man.ID)
+	}
+	if other := holder(current, src); other != nil {
+		return nil, fmt.Errorf("%s comes from the same repository, and one of the two holds the other, so both would load the same config code; remove %s first", other.ID, other.ID)
 	}
 	if err := checkAPI(ctx, client, man); err != nil {
 		return nil, err
@@ -351,9 +360,22 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 		return nil, err
 	}
 	link := src.Kind == state.KindLink
-	if link {
+	switch {
+	case link:
 		err = os.Symlink(src.Location, dir)
-	} else {
+	case src.Path != "":
+		// The whole clone stays, since a build may use the rest of the
+		// repository. The plugin's folder links to its folder in the clone.
+		repo := repoDir(dir)
+		if err := os.RemoveAll(repo); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(clone, repo); err != nil {
+			return nil, err
+		}
+		undo.push(func() error { return os.RemoveAll(repo) })
+		err = os.Symlink(filepath.Join(repo, filepath.FromSlash(src.Path)), dir)
+	default:
 		err = os.Rename(work, dir)
 	}
 	if err != nil {
@@ -369,6 +391,7 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 		Source:      src.Location,
 		Ref:         src.Ref,
 		Commit:      commit,
+		Path:        src.Path,
 		Main:        man.Main,
 		SourceHash:  sourceHash,
 		Options:     options,
@@ -394,6 +417,46 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 		return nil, err
 	}
 	return plugin, nil
+}
+
+// repoDir holds the whole clone of a plugin that is a folder of its repository.
+func repoDir(dir string) string { return dir + ".repo" }
+
+// pluginFolder is a plugin's folder in a clone. It must be a folder there.
+func pluginFolder(clone, path string) (string, error) {
+	dir := filepath.Join(clone, filepath.FromSlash(path))
+	info, err := os.Stat(dir)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%s is not a folder", path)
+	}
+	return dir, nil
+}
+
+// holder finds an installed plugin from the same repository or folder whose
+// folder holds the source's, or lies in it, as the whole of a repository and a
+// plugin in one of its folders do.
+func holder(current *state.State, src Source) *state.Plugin {
+	within := func(outer, inner string) bool {
+		return outer == "" || inner == outer || strings.HasPrefix(inner, outer+"/")
+	}
+	local := func(k state.Kind) bool { return k == state.KindCopy || k == state.KindLink }
+	for _, p := range current.Plugins {
+		switch {
+		case p.Kind == state.KindGit && src.Kind == state.KindGit && p.Source == src.Location:
+			if p.Path != src.Path && (within(p.Path, src.Path) || within(src.Path, p.Path)) {
+				return p
+			}
+		case local(p.Kind) && local(src.Kind) && p.Source != src.Location:
+			a, b := filepath.ToSlash(p.Source), filepath.ToSlash(src.Location)
+			if within(a, b) || within(b, a) {
+				return p
+			}
+		}
+	}
+	return nil
 }
 
 // describe reads a plugin's manifest. A plugin with none can still be a Lua module.
@@ -536,6 +599,9 @@ func (m *Manager) Remove(ctx context.Context, id string) error {
 	if err := os.RemoveAll(m.Dirs.Plugin(id)); err != nil {
 		return err
 	}
+	if err := os.RemoveAll(repoDir(m.Dirs.Plugin(id))); err != nil {
+		return err
+	}
 	return os.RemoveAll(filepath.Join(m.Dirs.Logs(), id))
 }
 
@@ -637,6 +703,7 @@ func (m *Manager) updateOne(ctx context.Context, client rex.Client, current *sta
 			return result, nil, nil
 		}
 	}
+	clone := ""
 	if !link {
 		staging, cleanup, err := m.stagingDir("update-*")
 		if err != nil {
@@ -644,6 +711,7 @@ func (m *Manager) updateOne(ctx context.Context, client rex.Client, current *sta
 		}
 		defer cleanup()
 		work = filepath.Join(staging, "plugin")
+		clone = work
 		switch p.Kind {
 		case state.KindGit:
 			if target == p.Commit {
@@ -665,6 +733,11 @@ func (m *Manager) updateOne(ctx context.Context, client rex.Client, current *sta
 			}
 		default:
 			return result, nil, fmt.Errorf("unknown source kind %q", p.Kind)
+		}
+		if p.Path != "" {
+			if work, err = pluginFolder(clone, p.Path); err != nil {
+				return result, nil, fmt.Errorf("the repository has no folder %s anymore", p.Path)
+			}
 		}
 	}
 
@@ -698,15 +771,20 @@ func (m *Manager) updateOne(ctx context.Context, client rex.Client, current *sta
 	}()
 
 	if !link {
-		old := filepath.Join(filepath.Dir(work), "old")
-		if err := os.Rename(dir, old); err != nil {
+		// A plugin in a folder swaps its whole clone; its folder links into it.
+		from, to := work, dir
+		if p.Path != "" {
+			from, to = clone, repoDir(dir)
+		}
+		old := filepath.Join(filepath.Dir(clone), "old")
+		if err := os.Rename(to, old); err != nil {
 			return result, nil, err
 		}
-		undo.push(func() error { return os.Rename(old, dir) })
-		if err := os.Rename(work, dir); err != nil {
+		undo.push(func() error { return os.Rename(old, to) })
+		if err := os.Rename(from, to); err != nil {
 			return result, nil, err
 		}
-		undo.push(func() error { return os.RemoveAll(dir) })
+		undo.push(func() error { return os.RemoveAll(to) })
 	}
 
 	previous := *p

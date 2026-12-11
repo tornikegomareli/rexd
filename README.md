@@ -36,6 +36,7 @@ Ring a bell in a Rex terminal with `printf '\a'`, and a macOS notification names
 rexd install owner/repo                  # a GitHub repository
 rexd install owner/repo@v1.2.0           # at a branch, tag or commit
 rexd install owner/repo@^1.2.0           # the highest 1.x tag, and updates stay there
+rexd install owner/repo/folder           # the plugin in a folder of a repository
 rexd install https://gitlab.com/a/b.git  # any git URL
 rexd install ./my-plugin                 # a copy of a local folder
 rexd install ./my-plugin --link          # a link to it, for development

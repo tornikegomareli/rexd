@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Install the plugin in a folder of a repository: `rexd install owner/repo/folder`, or `--path folder` for a git URL. rexd keeps the whole clone, so the plugin's build can use code the repository's plugins share. rexd refuses such a plugin while the whole repository is installed, and the other way round.
+
 ## 0.3.2
 
 - `rexd update` only updates a plugin from a local folder if the folder changed. It used to count as updated every time. The first update after this upgrade still reports each one once.

@@ -535,6 +535,38 @@ func TestCopyInstallAndPlainGitInstall(t *testing.T) {
 	}
 }
 
+// A repository can hold several plugins in folders, and one at its top that is
+// all of them together. A plugin in a folder runs from the full clone.
+func TestAPluginInAFolderOfARepository(t *testing.T) {
+	r := newRig(t)
+	r.setup()
+	r.newSession("first")
+	r.startDaemon()
+
+	repo := r.plugin("rexd-e2e.stack", "e2e_stack", "1.0")
+	r.writePlugin(filepath.Join(repo, "part"), "rexd-e2e.part", "e2e_part", "2.0")
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	r.mustRexd("install", "file://"+repo, "--path", "part")
+	if out, err := r.runAction("e2e_part", "first"); err != nil || !strings.Contains(out, "rexd-e2e.part 2.0") {
+		t.Fatalf("the part's action: %v\n%s", err, out)
+	}
+	r.waitMarker("started rexd-e2e.part 2.0")
+	if out, code := r.rexd("install", "file://"+repo); code == 0 || !strings.Contains(out, "rexd-e2e.part") {
+		t.Fatalf("the whole repository beside its part must be refused: %d\n%s", code, out)
+	}
+	r.mustRexd("remove", "rexd-e2e.part")
+	r.mustRexd("install", "file://"+repo)
+	if out, err := r.runAction("e2e_stack", "first"); err != nil || !strings.Contains(out, "rexd-e2e.stack 1.0") {
+		t.Fatalf("the whole repository's action: %v\n%s", err, out)
+	}
+}
+
 // A daemon that dies leaves its scripts running. The next one must replace them,
 // or every event gets handled twice.
 func TestKilledDaemonLeavesNoDuplicates(t *testing.T) {

@@ -25,6 +25,7 @@ type lockFile struct {
 
 type lockedPlugin struct {
 	Source  string         `json:"source"`
+	Path    string         `json:"path,omitempty"`
 	Ref     string         `json:"ref,omitempty"`
 	Commit  string         `json:"commit"`
 	Options map[string]any `json:"options,omitempty"`
@@ -45,7 +46,7 @@ func writeLock(current *state.State, layout rexconfig.Layout) error {
 	lock := lockFile{Plugins: map[string]lockedPlugin{}}
 	for _, p := range current.Plugins {
 		if p.Kind == state.KindGit {
-			lock.Plugins[p.ID] = lockedPlugin{Source: p.Source, Ref: p.Ref, Commit: p.Commit, Options: p.Options}
+			lock.Plugins[p.ID] = lockedPlugin{Source: p.Source, Path: p.Path, Ref: p.Ref, Commit: p.Commit, Options: p.Options}
 		}
 	}
 	if len(lock.Plugins) == 0 {
@@ -133,7 +134,7 @@ func (m *Manager) syncOne(ctx context.Context, current *state.State, layout rexc
 	client := m.client(current)
 	p, installed := current.Plugins[id]
 	if !installed {
-		src := Source{Kind: state.KindGit, Location: want.Source, Ref: want.Ref, Commit: want.Commit}
+		src := Source{Kind: state.KindGit, Location: want.Source, Ref: want.Ref, Commit: want.Commit, Path: want.Path}
 		plugin, err := m.install(ctx, client, current, layout, src, want.Options)
 		if err != nil {
 			return false, "", err
@@ -145,6 +146,9 @@ func (m *Manager) syncOne(ctx context.Context, current *state.State, layout rexc
 	}
 	if p.Kind != state.KindGit {
 		return false, "installed from a local folder, so it stays as it is", nil
+	}
+	if p.Path != want.Path {
+		return false, "", fmt.Errorf("it comes from folder %q of its repository here, and %q in the lock; remove it, then sync", p.Path, want.Path)
 	}
 
 	previous := *p

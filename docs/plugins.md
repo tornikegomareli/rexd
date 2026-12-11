@@ -186,6 +186,14 @@ rex keymap               # the keys and actions Rex loaded
 
 Removing a linked plugin deletes the link and leaves your folder alone.
 
+## Several plugins in one repository
+
+A repository can hold several plugins, each in its own folder with its own manifest, and one at its top that is all of them together. People install one with `rexd install owner/repo/folder`, or all of them with `rexd install owner/repo`. For a git URL, `--path folder` names the folder.
+
+rexd clones the whole repository and links the plugin's folder into the clone, so a build step can use code that the plugins share, as in `run = ["go", "build", "-C", "..", "-o", "monitor/bin/helper", "./cmd/helper"]`. The manifest's paths still stay inside the folder.
+
+rexd refuses a plugin in a folder while the whole repository is installed, and the other way round, because both would load the same config code.
+
 ## Publishing
 
 Push the plugin to a public git repository, with `rex-plugin.toml` at the top. People install it with `rexd install owner/repo`. Tag releases as `v1.2.3`, so they can pin one with `rexd install owner/repo@v1.0.0`, or follow a range with `owner/repo@^1.0.0`. A pinned plugin stays where it is on `rexd update`, and a range stays in its range.

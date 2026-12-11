@@ -55,6 +55,9 @@ type Plugin struct {
 	Ref string `json:"ref,omitempty"`
 	// Commit is the checked out commit of a git plugin.
 	Commit string `json:"commit,omitempty"`
+	// Path is the plugin's folder in its git repository, when the plugin is not
+	// the whole repository. The clone is kept whole, beside the plugin's folder.
+	Path string `json:"path,omitempty"`
 	// SourceHash is what a local folder held at the last install or update. A folder has no
 	// commit, so this says if it changed.
 	SourceHash string `json:"source_hash,omitempty"`

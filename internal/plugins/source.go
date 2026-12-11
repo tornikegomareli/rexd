@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -27,6 +28,9 @@ type Source struct {
 	Ref string
 	// Commit overrides where Ref ends up, when rexd.lock says where a plugin was.
 	Commit string
+	// Path is the plugin's folder in a git repository, when the plugin is not
+	// the whole repository. The rest of the repository stays beside it.
+	Path string
 }
 
 // ParseSource reads what the user typed: owner/repo, owner/repo@ref, a git URL,
@@ -44,6 +48,11 @@ func ParseSource(arg, ref string, link bool) (Source, error) {
 	}
 
 	repo, shorthandRef, hasRef := strings.Cut(arg, "@")
+	// owner/repo/folder is the plugin in that folder of the repository.
+	var folder string
+	if parts := strings.SplitN(repo, "/", 3); len(parts) == 3 {
+		repo, folder = parts[0]+"/"+parts[1], parts[2]
+	}
 	if !githubShorthand.MatchString(repo) {
 		return Source{}, fmt.Errorf("%q is not owner/repo, a git URL, or a local path (local paths start with ./ or /)", arg)
 	}
@@ -56,7 +65,26 @@ func ParseSource(arg, ref string, link bool) (Source, error) {
 		}
 		ref = shorthandRef
 	}
-	return Source{Kind: state.KindGit, Location: "https://github.com/" + repo + ".git", Ref: ref}, nil
+	return Source{Kind: state.KindGit, Location: "https://github.com/" + repo + ".git", Ref: ref}.WithPath(folder)
+}
+
+// WithPath makes the source the plugin in a folder of its git repository.
+func (s Source) WithPath(folder string) (Source, error) {
+	folder = strings.TrimSuffix(folder, "/")
+	if folder == "" {
+		return s, nil
+	}
+	if s.Kind != state.KindGit {
+		return Source{}, errors.New("--path only works with a git source; for a local folder, give the plugin's folder itself")
+	}
+	if path.Clean(folder) != folder || folder == ".." || strings.HasPrefix(folder, "../") || strings.HasPrefix(folder, "/") {
+		return Source{}, fmt.Errorf("%q is not a folder in the repository", folder)
+	}
+	if s.Path != "" && s.Path != folder {
+		return Source{}, errors.New("give the folder once: either owner/repo/folder or --path")
+	}
+	s.Path = folder
+	return s, nil
 }
 
 func isLocalPath(arg string) bool {

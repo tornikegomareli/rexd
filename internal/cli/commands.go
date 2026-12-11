@@ -68,6 +68,7 @@ func runInstall(ctx context.Context, a *app, args []string) error {
 	fs := a.flags("install")
 	link := fs.Bool("link", false, "link a local folder instead of copying it, for plugin development")
 	ref := fs.String("ref", "", "git branch, tag or commit to check out, as `ref`")
+	path := fs.String("path", "", "the plugin's `folder` in a git repository that holds more than one plugin")
 	if err := a.parse(fs, args); err != nil {
 		return err
 	}
@@ -75,6 +76,9 @@ func runInstall(ctx context.Context, a *app, args []string) error {
 		return usagef("needs one source")
 	}
 	src, err := plugins.ParseSource(fs.Arg(0), *ref, *link)
+	if err == nil {
+		src, err = src.WithPath(*path)
+	}
 	if err != nil {
 		return usageError{err.Error()}
 	}
@@ -240,7 +244,11 @@ func runList(_ context.Context, a *app, args []string) error {
 	table := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "PLUGIN\tVERSION\tKIND\tSOURCE")
 	for _, p := range installed {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", p.ID, p.Version, p.Kind, p.Source)
+		source := p.Source
+		if p.Path != "" {
+			source += " (" + p.Path + ")"
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", p.ID, p.Version, p.Kind, source)
 	}
 	return table.Flush()
 }

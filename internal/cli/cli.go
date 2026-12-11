@@ -107,15 +107,19 @@ to run again, and it repairs whatever is missing.`,
 			run: runSetup,
 		},
 		{
-			name: "install", args: "SOURCE [--link] [--ref REF]",
+			name: "install", args: "SOURCE [--link] [--ref REF] [--path FOLDER]",
 			summary: "Install a plugin",
 			help: `
 SOURCE is one of:
 
   owner/repo          a GitHub repository
   owner/repo@ref      a GitHub repository at a branch, tag or commit
-  https://host/a.git  any git URL
+  owner/repo/folder   the plugin in a folder of a GitHub repository
+  https://host/a.git  any git URL, with --path for a plugin in a folder
   ./path              a local folder, which is copied
+
+A plugin in a folder keeps the rest of its repository beside it, so its build
+can use code that the repository's other plugins share.
 
 Rex's own checker loads the plugin's config code before anything is kept. A
 plugin's build steps run on install, so install plugins you trust.`,
