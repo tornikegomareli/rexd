@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Install the plugin in a folder of a repository: `rexd install owner/repo/folder`, or `--path folder` for a git URL. rexd keeps the whole clone, so the plugin's build can use code the repository's plugins share. rexd refuses such a plugin while the whole repository is installed, and the other way round.
 
