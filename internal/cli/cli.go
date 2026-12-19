@@ -112,6 +112,8 @@ to run again, and it repairs whatever is missing.`,
 			help: `
 SOURCE is one of:
 
+  NAME                a plugin in the registry, which rexd search lists
+  NAME@ref            a plugin in the registry, at a branch, tag or commit
   owner/repo          a GitHub repository
   owner/repo@ref      a GitHub repository at a branch, tag or commit
   owner/repo/folder   the plugin in a folder of a GitHub repository
@@ -124,6 +126,15 @@ can use code that the repository's other plugins share.
 Rex's own checker loads the plugin's config code before anything is kept. A
 plugin's build steps run on install, so install plugins you trust.`,
 			run: runInstall,
+		},
+		{
+			name: "search", args: "[WORDS...] [--json]",
+			summary: "Search the registry of plugins",
+			help: `
+Lists the plugins in the registry that have every word in their name,
+description, author or categories. With no words, it lists them all. Set
+REXD_REGISTRY to a URL or a file to read another registry.`,
+			run: runSearch,
 		},
 		{name: "remove", args: "PLUGIN", summary: "Remove a plugin", run: runRemove},
 		{

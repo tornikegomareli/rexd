@@ -33,6 +33,8 @@ Ring a bell in a Rex terminal with `printf '\a'`, and a macOS notification names
 ## Install any plugin
 
 ```sh
+rexd search git                          # find a plugin in the registry
+rexd install diffdeck                    # a plugin from the registry, by its name
 rexd install owner/repo                  # a GitHub repository
 rexd install owner/repo@v1.2.0           # at a branch, tag or commit
 rexd install owner/repo@^1.2.0           # the highest 1.x tag, and updates stay there
@@ -107,7 +109,8 @@ The app is signed and notarized.
 | Command | What it does |
 | --- | --- |
 | `rexd setup` | Connects rexd to Rex and starts the daemon |
-| `rexd install SOURCE` | Installs a plugin |
+| `rexd search [WORDS...]` | Searches the registry of plugins |
+| `rexd install SOURCE` | Installs a plugin, by its name in the registry or from where it is |
 | `rexd remove ID` | Removes a plugin. `rexd list` shows each ID |
 | `rexd update [ID...]` | Updates plugins, all of them if none are named |
 | `rexd set ID [KEY=VALUE...]` | Shows or changes a plugin's options |

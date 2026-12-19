@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/tornikegomareli/rexd/internal/installation"
 	"github.com/tornikegomareli/rexd/internal/paths"
 	"github.com/tornikegomareli/rexd/internal/plugins"
+	"github.com/tornikegomareli/rexd/internal/registry"
 	"github.com/tornikegomareli/rexd/internal/rex"
 	"github.com/tornikegomareli/rexd/internal/state"
 )
@@ -75,12 +77,25 @@ func runInstall(ctx context.Context, a *app, args []string) error {
 	if fs.NArg() != 1 {
 		return usagef("needs one source")
 	}
-	src, err := plugins.ParseSource(fs.Arg(0), *ref, *link)
-	if err == nil {
-		src, err = src.WithPath(*path)
-	}
-	if err != nil {
-		return usageError{err.Error()}
+	var (
+		src plugins.Source
+		err error
+	)
+	if name, _, _ := strings.Cut(fs.Arg(0), "@"); registry.IsName(name) {
+		if *link || *path != "" {
+			return usagef("--link and --path need a source, not a plugin's name in the registry")
+		}
+		if src, err = a.fromRegistry(ctx, fs.Arg(0), *ref); err != nil {
+			return err
+		}
+	} else {
+		src, err = plugins.ParseSource(fs.Arg(0), *ref, *link)
+		if err == nil {
+			src, err = src.WithPath(*path)
+		}
+		if err != nil {
+			return usageError{err.Error()}
+		}
 	}
 	m, err := a.manager()
 	if err != nil {

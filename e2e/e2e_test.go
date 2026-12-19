@@ -1248,6 +1248,59 @@ end }
 	}
 }
 
+// A plugin installs by its name in the registry, loads under that name, and the
+// search marks it installed. A registry out of reach leaves its last copy.
+func TestInstallFromTheRegistry(t *testing.T) {
+	r := newRig(t)
+	r.setup()
+	r.newSession("first")
+	repo := filepath.Join(r.root, "repos", "rex-picker")
+	for name, content := range map[string]string{
+		"init.lua": `local word = require("plugins.picker.word")
+return { setup = function() rex.action{ name = "picker_test", title = "Picker", run = function() return word end } end }
+`,
+		"word.lua": `return "listed"`,
+	} {
+		path := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.git(repo, "init", "-q")
+	r.git(repo, "add", ".")
+	r.git(repo, "commit", "-q", "-m", "first")
+	index := filepath.Join(r.root, "index.json")
+	if err := os.WriteFile(index, []byte(`{"format": 1, "plugins": [
+  {"name": "picker", "title": "Picker", "description": "Picks things.", "source": "file://`+repo+`"},
+  {"name": "other", "title": "Other", "description": "Something else.", "source": "acme/other"}
+]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.env = append(r.env, "REXD_REGISTRY="+index)
+
+	if out := r.mustRexd("install", "picker"); !strings.Contains(out, "Installed repos.rex-picker") {
+		t.Fatalf("install output:\n%s", out)
+	}
+	if out, err := r.runAction("picker_test", "first"); err != nil || !strings.Contains(out, "listed") {
+		t.Fatalf("action: %v\n%s", err, out)
+	}
+	out := r.mustRexd("search", "pick")
+	if !strings.Contains(out, "Picks things. (installed)") || strings.Contains(out, "other") {
+		t.Fatalf("search:\n%s", out)
+	}
+	if out, code := r.rexd("install", "nothing"); code == 0 || !strings.Contains(out, "no plugin named nothing") {
+		t.Fatalf("install of a name that is not there, status %d:\n%s", code, out)
+	}
+
+	os.Remove(index)
+	if out := r.mustRexd("search"); !strings.Contains(out, "out of reach") || !strings.Contains(out, "other") {
+		t.Fatalf("search with the registry gone:\n%s", out)
+	}
+}
+
 // git runs git in a repository the test owns.
 func (r *rig) git(dir string, args ...string) {
 	r.t.Helper()

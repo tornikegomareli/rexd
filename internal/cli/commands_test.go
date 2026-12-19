@@ -153,7 +153,11 @@ func TestUsageErrorsExitWithStatus2(t *testing.T) {
 	for _, args := range [][]string{
 		{"install"},
 		{"install", "a", "b"},
-		{"install", "not-a-source"},
+		{"install", "Not_A_Source"},
+		{"install", "picker", "--link"},
+		{"install", "picker", "--path", "x"},
+		{"install", "picker@"},
+		{"install", "picker@v1", "--ref", "v2"},
 		{"install", "--no-such-flag", "./x"},
 		{"remove"},
 		{"remove", "a", "b"},

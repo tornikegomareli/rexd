@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Install a plugin by its name in the registry: `rexd install diffdeck`. `rexd search` lists the plugins in the registry and marks the ones you have. When the registry is out of reach, rexd uses its last copy. Set `REXD_REGISTRY` to a URL or a file to read another registry.
 - Install a plugin with `init.lua` at the top of its repository, the layout most Rex plugins use. rexd loads it as `plugins.NAME`, the name people load it by from a clone, and its own modules under that name too.
 
 ## 0.4.0

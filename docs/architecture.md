@@ -23,6 +23,7 @@ All contact with Rex goes through the `rex` command. rexd never reads Rex's data
 | `plugins` | Install, update, remove, and the plugin side of setup and teardown. Install, update and setup are transactions |
 | `rexconfig` | The generated `rexd.lua`, the strict check, and edits to `init.lua` |
 | `manifest` | Reads and validates `rex-plugin.toml` |
+| `registry` | Reads the registry, the list of plugins people install by name |
 | `daemon` | The single daemon process: lock, PID file, signals |
 | `supervisor` | Starts, watches and restarts event scripts |
 | `service` | The LaunchAgent |
