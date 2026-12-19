@@ -31,6 +31,9 @@ type Source struct {
 	// Path is the plugin's folder in a git repository, when the plugin is not
 	// the whole repository. The rest of the repository stays beside it.
 	Path string
+	// Listed is the name a registry gives the plugin. A plugin with init.lua at its
+	// top loads under it.
+	Listed string
 }
 
 // ParseSource reads what the user typed: owner/repo, owner/repo@ref, a git URL,

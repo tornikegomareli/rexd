@@ -1200,6 +1200,54 @@ end }
 	}
 }
 
+// A plugin laid out for a clone to plugins/<name>, with init.lua at its top, loads
+// under that name, and its own modules too.
+func TestPluginWithInitAtTheTop(t *testing.T) {
+	r := newRig(t)
+	r.setup()
+	r.newSession("first")
+	dir := filepath.Join(r.root, "picker")
+	for name, content := range map[string]string{
+		"init.lua": `local word = require("plugins.picker.word")
+local here = debug.getinfo(1, "S").source:gsub("^@", "")
+return { setup = function(opts)
+  rex.action{ name = "picker_test", title = "Picker", run = function() return word .. " " .. tostring(opts.color) .. " " .. here end }
+end }
+`,
+		"word/init.lua": `return "started"`,
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := r.mustRexd("install", dir); !strings.Contains(out, "Installed local.picker") {
+		t.Fatalf("install output:\n%s", out)
+	}
+	out, err := r.runAction("picker_test", "first")
+	if err != nil || !strings.Contains(out, "started nil") || !strings.Contains(out, "/local.picker/init.lua") {
+		t.Fatalf("action: %v\n%s", err, out)
+	}
+	r.mustRexd("set", "local.picker", "color=red")
+	if out, err := r.runAction("picker_test", "first"); err != nil || !strings.Contains(out, "started red") {
+		t.Fatalf("action with an option: %v\n%s", err, out)
+	}
+
+	// A broken module is refused, and the version before it keeps working.
+	if err := os.WriteFile(filepath.Join(dir, "word/init.lua"), []byte("return ("), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := r.rexd("update", "local.picker"); code == 0 || !strings.Contains(out, "the old version stays") {
+		t.Fatalf("update, status %d:\n%s", code, out)
+	}
+	if out, err := r.runAction("picker_test", "first"); err != nil || !strings.Contains(out, "started red") {
+		t.Fatalf("after a broken update: %v\n%s", err, out)
+	}
+}
+
 // git runs git in a repository the test owns.
 func (r *rig) git(dir string, args ...string) {
 	r.t.Helper()

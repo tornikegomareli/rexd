@@ -207,7 +207,7 @@ func writeTree(t *testing.T, files ...string) string {
 
 func TestAdoptFindsTheOnlyModule(t *testing.T) {
 	dir := writeTree(t, "lua/smart-splits-rex/init.lua", "lua/smart-splits-rex/move.lua")
-	m, err := Adopt(dir, "https://github.com/Rawnly/Smart_Splits.rex.git", "abcdef1234567")
+	m, err := Adopt(dir, "https://github.com/Rawnly/Smart_Splits.rex.git", "abcdef1234567", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestAdoptFindsTheOnlyModule(t *testing.T) {
 
 func TestAdoptPrefersRexLua(t *testing.T) {
 	dir := writeTree(t, "lua/for-neovim/init.lua", "rex/lua/for-rex.lua")
-	m, err := Adopt(dir, "git@github.com:acme/thing.git", "abcdef1234567")
+	m, err := Adopt(dir, "git@github.com:acme/thing.git", "abcdef1234567", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestAdoptPrefersRexLua(t *testing.T) {
 
 func TestAdoptChoosesTheModuleNamedAfterTheRepo(t *testing.T) {
 	dir := writeTree(t, "lua/thing/init.lua", "lua/other.lua")
-	m, err := Adopt(dir, "https://example.com/acme/thing.rex", "abcdef1234567")
+	m, err := Adopt(dir, "https://example.com/acme/thing.rex", "abcdef1234567", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestAdoptChoosesTheModuleNamedAfterTheRepo(t *testing.T) {
 
 func TestAdoptALocalFolder(t *testing.T) {
 	dir := writeTree(t, "lua/thing.lua")
-	m, err := Adopt(dir, "/Users/me/My Plugin", "")
+	m, err := Adopt(dir, "/Users/me/My Plugin", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,17 +252,40 @@ func TestAdoptALocalFolder(t *testing.T) {
 	}
 }
 
+func TestAdoptAnInitAtTheTop(t *testing.T) {
+	dir := writeTree(t, "init.lua", "util.lua")
+	m, err := Adopt(dir, "https://github.com/acme/Rex-Picker.git", "abcdef1234567", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "acme.rex-picker" || m.Main != "plugins.rex-picker" || !m.HasConfig() {
+		t.Fatalf("%+v", m)
+	}
+	// A registry's name for the plugin is the name it loads under.
+	m, err = Adopt(dir, "https://github.com/acme/Rex-Picker.git", "abcdef1234567", "picker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != "acme.rex-picker" || m.Main != "plugins.picker" {
+		t.Fatalf("with a name: %+v", m)
+	}
+	// A Lua folder wins over an init.lua at the top.
+	if m, err = Adopt(writeTree(t, "init.lua", "lua/picker/init.lua"), "https://github.com/acme/picker", "abcdef1", ""); err != nil || m.Main != "picker" {
+		t.Fatalf("with a Lua folder: %+v, %v", m, err)
+	}
+}
+
 func TestAdoptRefusesWhatIsNoPlugin(t *testing.T) {
 	for name, dir := range map[string]string{
 		"no Lua folder": writeTree(t, "README.md"),
 		"empty folder":  writeTree(t, "lua/notes.txt"),
 	} {
-		if _, err := Adopt(dir, "https://github.com/a/b", "abcdef1"); !errors.Is(err, ErrNotAPlugin) {
+		if _, err := Adopt(dir, "https://github.com/a/b", "abcdef1", ""); !errors.Is(err, ErrNotAPlugin) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	dir := writeTree(t, "lua/one.lua", "lua/two.lua")
-	if _, err := Adopt(dir, "https://github.com/a/b", "abcdef1"); err == nil || !strings.Contains(err.Error(), "one, two") {
+	if _, err := Adopt(dir, "https://github.com/a/b", "abcdef1", ""); err == nil || !strings.Contains(err.Error(), "one, two") {
 		t.Errorf("several modules: %v", err)
 	}
 }

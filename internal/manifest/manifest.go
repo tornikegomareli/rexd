@@ -62,28 +62,42 @@ func (m *Manifest) HasConfig() bool {
 	return m.Config != "" || m.Main != ""
 }
 
+// TopModule starts the module name of a plugin with init.lua at its top. People
+// clone such a plugin to plugins/<name> beside init.lua and load it with
+// require("plugins.<name>"), so rexd loads it under the same name.
+const TopModule = "plugins."
+
 // Adopt describes a plugin with no manifest: a Lua module with a setup function, in
-// rex/lua or lua. This is the format Amber installs. The id comes from where the
-// plugin comes from, and commit is its version.
-func Adopt(dir, location, commit string) (*Manifest, error) {
+// rex/lua or lua, as Amber installs it, or in an init.lua at the plugin's top. The
+// id comes from where the plugin comes from, and commit is its version. listed is
+// the name a registry gives the plugin, or empty.
+func Adopt(dir, location, commit, listed string) (*Manifest, error) {
 	owner, repo := sourceName(location)
-	modules := luaModules(dir)
-	if len(modules) == 0 {
-		return nil, ErrNotAPlugin
-	}
 	name := strings.TrimSuffix(repo, ".rex")
-	main := modules[0]
-	if len(modules) > 1 {
-		if !slices.Contains(modules, name) {
-			return nil, fmt.Errorf("it has several Lua modules (%s) and none is named %s, so rexd cannot tell which one to start; add a %s", strings.Join(modules, ", "), name, FileName)
-		}
-		main = name
-	}
 	version := "local"
 	if commit != "" {
 		version = commit[:min(len(commit), 7)]
 	}
-	return &Manifest{ID: idPart(owner) + "." + idPart(name), Name: repo, Version: version, Main: main}, nil
+	m := &Manifest{ID: idPart(owner) + "." + idPart(name), Name: repo, Version: version}
+	modules := luaModules(dir)
+	switch {
+	case len(modules) == 1:
+		m.Main = modules[0]
+	case len(modules) > 1:
+		if !slices.Contains(modules, name) {
+			return nil, fmt.Errorf("it has several Lua modules (%s) and none is named %s, so rexd cannot tell which one to start; add a %s", strings.Join(modules, ", "), name, FileName)
+		}
+		m.Main = name
+	default:
+		if _, err := os.Stat(filepath.Join(dir, "init.lua")); err != nil {
+			return nil, ErrNotAPlugin
+		}
+		if listed == "" {
+			listed = idPart(name)
+		}
+		m.Main = TopModule + listed
+	}
+	return m, nil
 }
 
 // sourceName finds the owner and the repository in a clone URL. A local folder has

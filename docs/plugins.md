@@ -155,7 +155,10 @@ local color = rexd.plugin.options.color or "blue"
 
 ## A plugin with no manifest
 
-rexd also installs a repository with no `rex-plugin.toml`, if `rex/lua` or `lua` holds a module that returns a table with a `setup` function. rexd calls `setup` with the plugin's options. This is the format Amber plugins use.
+rexd also installs a repository with no `rex-plugin.toml`, if it holds a Lua module that returns a table with a `setup` function. rexd calls `setup` with the plugin's options. The module is in one of two places:
+
+- In `rex/lua` or `lua`. This is the format Amber plugins use.
+- In an `init.lua` at the top of the repository. This is the layout most Rex plugins use: people clone the plugin to `plugins/NAME` beside their `init.lua` and load it with `require("plugins.NAME")`. rexd loads it under the same name, so its own `require("plugins.NAME.util")` finds `util.lua`. NAME is the repository's name, or the name a registry lists the plugin under.
 
 The id comes from the source: `owner.repo` for a repository, without a trailing `.rex`, and `local.folder` for a local folder. The version is the short commit. With several modules, rexd starts the one named after the repository. Such a plugin cannot have event scripts or build steps, because a manifest names those.
 

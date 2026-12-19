@@ -321,7 +321,7 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 	}
 
 	// The working copy has a temporary name, so errors name the source.
-	man, err := m.describe(work, src.Location, commit)
+	man, err := m.describe(work, src.Location, commit, src.Listed)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", src.Location, err)
 	}
@@ -460,10 +460,11 @@ func holder(current *state.State, src Source) *state.Plugin {
 }
 
 // describe reads a plugin's manifest. A plugin with none can still be a Lua module.
-func (m *Manager) describe(dir, location, commit string) (*manifest.Manifest, error) {
+// listed is the name a registry gives the plugin, or empty.
+func (m *Manager) describe(dir, location, commit, listed string) (*manifest.Manifest, error) {
 	man, warnings, err := manifest.Load(dir)
 	if errors.Is(err, manifest.ErrNotAPlugin) {
-		return manifest.Adopt(dir, location, commit)
+		return manifest.Adopt(dir, location, commit, listed)
 	}
 	if err != nil {
 		return nil, err
@@ -742,7 +743,9 @@ func (m *Manager) updateOne(ctx context.Context, client rex.Client, current *sta
 	}
 
 	m.printf("Updating %s", p.ID)
-	man, err = m.describe(work, p.Source, commit)
+	// A plugin with init.lua at its top keeps the name it loads under.
+	listed, _ := strings.CutPrefix(p.Main, manifest.TopModule)
+	man, err = m.describe(work, p.Source, commit, listed)
 	if err != nil {
 		return result, nil, err
 	}

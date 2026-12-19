@@ -44,7 +44,7 @@ rexd install ./my-plugin --link          # a link to it, for development
 
 Rex loads a new plugin's actions and keys straight away. Your own keys win over a plugin's.
 
-A repository needs no `rex-plugin.toml` if it holds a Lua module with a `setup` function, the format [Amber](https://github.com/rawnly/amber) plugins use.
+A repository needs no `rex-plugin.toml` if it holds a Lua module with a `setup` function: an `init.lua` at its top, as most Rex plugins have, or a module in `lua`, the format [Amber](https://github.com/rawnly/amber) plugins use.
 
 A plugin's build steps and scripts run as you, like any program you install. Install plugins you trust.
 

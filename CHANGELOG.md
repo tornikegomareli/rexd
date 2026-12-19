@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Install a plugin with `init.lua` at the top of its repository, the layout most Rex plugins use. rexd loads it as `plugins.NAME`, the name people load it by from a clone, and its own modules under that name too.
+
 ## 0.4.0
 
 - Install the plugin in a folder of a repository: `rexd install owner/repo/folder`, or `--path folder` for a git URL. rexd keeps the whole clone, so the plugin's build can use code the repository's plugins share. rexd refuses such a plugin while the whole repository is installed, and the other way round.

@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/tornikegomareli/rexd/internal/fsutil"
+	"github.com/tornikegomareli/rexd/internal/manifest"
 	"github.com/tornikegomareli/rexd/internal/rex"
 )
 
@@ -149,10 +150,41 @@ func (l Layout) InstallModule(id, source string, link bool) error {
 	return fsutil.CopyFileAtomic(source, target)
 }
 
+// topLoader finds the modules of a plugin with init.lua at its top: the module
+// named name is init.lua, and name.a.b is a/b.lua or a/b/init.lua, in the plugin's
+// folder. Rex's require looks only where package.path says, and no path there
+// gives a folder of any name the name plugins/<name>.
+const topLoader = `local dir, name = rexd.plugin.dir, NAME
+table.insert(package.loaders, 2, function(module)
+  local rest
+  if module == name then
+    rest = "init"
+  elseif module:sub(1, #name + 1) == name .. "." then
+    rest = (module:sub(#name + 2):gsub("%.", "/"))
+  else
+    return nil
+  end
+  local tried = ""
+  for _, path in ipairs({ dir .. "/" .. rest .. ".lua", dir .. "/" .. rest .. "/init.lua" }) do
+    local file = io.open(path)
+    if file then
+      file:close()
+      return assert(loadfile(path))
+    end
+    tried = tried .. "\n\tno file '" .. path .. "'"
+  end
+  return tried
+end)
+`
+
 // WriteStarter writes the config code of a plugin with no manifest. It starts the
 // plugin's Lua module.
 func (l Layout) WriteStarter(id, main string) error {
 	code := fmt.Sprintf("%s It starts %s.\nrequire(%s).setup(rexd.plugin.options)\n", generatedHeader, id, luaString(main))
+	if strings.HasPrefix(main, manifest.TopModule) {
+		loader := strings.Replace(topLoader, "NAME", luaString(main), 1)
+		code = fmt.Sprintf("%s It starts %s.\n%srequire(name).setup(rexd.plugin.options)\n", generatedHeader, id, loader)
+	}
 	if err := os.MkdirAll(filepath.Dir(l.Module(id)), 0o755); err != nil {
 		return err
 	}
