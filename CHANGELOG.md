@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - The registry can give a plugin with no `rex-plugin.toml` a manifest: config code, event scripts that the daemon keeps running, and build steps. This installs event plugins that were only Lua files.
 - A plugin in the registry that installs with its own steps, such as a program, is shown and not installed. `rexd install` prints its steps, and `rexd search` marks it.
