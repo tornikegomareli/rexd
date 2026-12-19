@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tornikegomareli/rexd/internal/fsutil"
+	"github.com/tornikegomareli/rexd/internal/manifest"
 )
 
 const stateVersion = 1
@@ -66,6 +67,8 @@ type Plugin struct {
 	// File is the Lua file of Main, relative to the plugin, when rexd loads it with
 	// a loader of its own.
 	File string `json:"file,omitempty"`
+	// Overlay is the manifest a registry gave a plugin with none of its own.
+	Overlay *manifest.Overlay `json:"overlay,omitempty"`
 	// Options are the values set with rexd set: strings, numbers and booleans.
 	Options map[string]any `json:"options,omitempty"`
 	// Generation goes up on every install and update. The daemon restarts a
@@ -73,6 +76,15 @@ type Plugin struct {
 	Generation  int       `json:"generation"`
 	InstalledAt time.Time `json:"installed_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// Hint says how to load the plugin again, the way it was installed.
+func (p *Plugin) Hint() manifest.Hint {
+	hint := manifest.Hint{Overlay: p.Overlay}
+	if p.File != "" {
+		hint.Module, hint.File = p.Main, p.File
+	}
+	return hint
 }
 
 // New returns an empty state.

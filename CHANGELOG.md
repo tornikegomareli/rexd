@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The registry can give a plugin with no `rex-plugin.toml` a manifest: config code, event scripts that the daemon keeps running, and build steps. This installs event plugins that were only Lua files.
+- A plugin in the registry that installs with its own steps, such as a program, is shown and not installed. `rexd install` prints its steps, and `rexd search` marks it.
+- `rexd.lock` records how a plugin from the registry loads, so `rexd sync` installs it the same way on another machine. In 0.5.0, a plugin with a module or file from the registry could fail to install there.
+
 ## 0.5.0
 
 - Install a plugin by its name in the registry: `rexd install diffdeck`. `rexd search` lists the plugins in the registry and marks the ones you have. When the registry is out of reach, rexd uses its last copy. Set `REXD_REGISTRY` to a URL or a file to read another registry.

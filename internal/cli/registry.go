@@ -60,6 +60,9 @@ func (a *app) fromRegistry(ctx context.Context, arg, ref string) (plugins.Source
 	if !ok {
 		return plugins.Source{}, fmt.Errorf("the registry has no plugin named %s; search it with: rexd search %s", name, name)
 	}
+	if len(p.Install) > 0 {
+		return plugins.Source{}, fmt.Errorf("%s installs with its own steps, which rexd does not run. Read them first, then run them yourself:\n\n  %s", name, strings.Join(p.Install, "\n  "))
+	}
 	if ref == "" {
 		ref = p.Ref
 	}
@@ -67,7 +70,7 @@ func (a *app) fromRegistry(ctx context.Context, arg, ref string) (plugins.Source
 	if err != nil || src.Kind != state.KindGit {
 		return plugins.Source{}, fmt.Errorf("the registry lists %s with the source %q, which rexd cannot install", name, p.Source)
 	}
-	src.Hint = manifest.Hint{Listed: p.Name, Module: p.Module, File: p.File}
+	src.Hint = manifest.Hint{Listed: p.Name, Module: p.Module, File: p.File, Overlay: p.Manifest}
 	return src, nil
 }
 
@@ -100,7 +103,9 @@ func runSearch(ctx context.Context, a *app, args []string) error {
 	fmt.Fprintln(table, "NAME\tDESCRIPTION")
 	for _, p := range found {
 		description := p.Description
-		if src, err := plugins.ParseSource(p.Source, "", false); err == nil && installed[src.Location+"\x00"+src.Path] {
+		if len(p.Install) > 0 {
+			description += " (own steps)"
+		} else if src, err := plugins.ParseSource(p.Source, "", false); err == nil && installed[src.Location+"\x00"+src.Path] {
 			description += " (installed)"
 		}
 		fmt.Fprintf(table, "%s\t%s\n", p.Name, description)

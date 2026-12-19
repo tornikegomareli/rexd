@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tornikegomareli/rexd/internal/fsutil"
+	"github.com/tornikegomareli/rexd/internal/manifest"
 )
 
 // DefaultLocation is the registry rexd reads when REXD_REGISTRY is not set.
@@ -45,8 +46,13 @@ type Plugin struct {
 	Ref string `json:"ref,omitempty"`
 	// Module and File say how to load a plugin with no manifest, when its files
 	// leave it open: the name it loads under, and its Lua file.
-	Module     string   `json:"module,omitempty"`
-	File       string   `json:"file,omitempty"`
+	Module string `json:"module,omitempty"`
+	File   string `json:"file,omitempty"`
+	// Manifest is the manifest to use, for a plugin with none of its own.
+	Manifest *manifest.Overlay `json:"manifest,omitempty"`
+	// Install lists the steps of a plugin that installs with its own steps, such as
+	// one that is a program. rexd shows them and does not run them.
+	Install    []string `json:"install,omitempty"`
 	Author     string   `json:"author,omitempty"`
 	License    string   `json:"license,omitempty"`
 	Categories []string `json:"categories,omitempty"`

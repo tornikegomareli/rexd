@@ -2,6 +2,7 @@
 package manifest
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -75,6 +76,8 @@ type Hint struct {
 	Module string
 	// File is the Lua file of Module, relative to the plugin.
 	File string
+	// Overlay is the manifest to use, for a plugin with none of its own.
+	Overlay *Overlay
 }
 
 var modulePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
@@ -94,10 +97,7 @@ var modulePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
 func Adopt(dir, location, commit string, hint Hint) (*Manifest, error) {
 	owner, repo := sourceName(location)
 	name := strings.TrimSuffix(repo, ".rex")
-	version := "local"
-	if commit != "" {
-		version = commit[:min(len(commit), 7)]
-	}
+	version := versionOf(commit)
 	if hint.Module != "" && !modulePattern.MatchString(hint.Module) {
 		return nil, fmt.Errorf("%q is not a Lua module name", hint.Module)
 	}
@@ -129,6 +129,48 @@ func Adopt(dir, location, commit string, hint Hint) (*Manifest, error) {
 		m.Main, m.MainFile = cmp.Or(hint.Module, stem(top[0])), filepath.Base(top[0])
 	}
 	return m, nil
+}
+
+// versionOf is the version of a plugin with no manifest: its short commit, or
+// "local" for a local folder.
+func versionOf(commit string) string {
+	if commit == "" {
+		return "local"
+	}
+	return commit[:min(len(commit), 7)]
+}
+
+// Overlay is a manifest that a registry gives a plugin with none of its own: its
+// config code, event scripts and build steps.
+type Overlay struct {
+	Config  string   `json:"config,omitempty"`
+	Scripts []Script `json:"scripts,omitempty"`
+	Build   []Build  `json:"build,omitempty"`
+}
+
+// WriteOverlay writes o into dir as the plugin's manifest, with the id Adopt would
+// give the plugin and its short commit as the version. A plugin with a manifest of
+// its own keeps it. Load then reads and checks the result.
+func WriteOverlay(dir, location, commit string, o *Overlay) error {
+	path := filepath.Join(dir, FileName)
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	owner, repo := sourceName(location)
+	name := strings.TrimSuffix(repo, ".rex")
+	var b bytes.Buffer
+	err := toml.NewEncoder(&b).Encode(struct {
+		ID      string   `toml:"id"`
+		Name    string   `toml:"name"`
+		Version string   `toml:"version"`
+		Config  string   `toml:"config,omitempty"`
+		Scripts []Script `toml:"scripts,omitempty"`
+		Build   []Build  `toml:"build,omitempty"`
+	}{idPart(owner) + "." + idPart(name), repo, versionOf(commit), o.Config, o.Scripts, o.Build})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b.Bytes(), 0o644)
 }
 
 // sourceName finds the owner and the repository in a clone URL. A local folder has
@@ -175,15 +217,15 @@ func luaModules(dir string) []string {
 // Script is an event script that the daemon keeps running.
 type Script struct {
 	// Name identifies the script within the plugin.
-	Name string `toml:"name"`
+	Name string `toml:"name" json:"name"`
 	// Path is the Lua file, relative to the plugin's folder.
-	Path string `toml:"path"`
+	Path string `toml:"path" json:"path"`
 }
 
 // Build is one build step.
 type Build struct {
 	// Run is the program and its arguments. No shell reads it.
-	Run []string `toml:"run"`
+	Run []string `toml:"run" json:"run"`
 }
 
 // Load reads and validates the manifest in dir. Keys rexd does not know come

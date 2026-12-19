@@ -1361,6 +1361,93 @@ return { setup = function() rex.action{ name = "notes_test", title = "Notes", ru
 	if out, err := r.runAction("notes_test", "first"); err != nil || !strings.Contains(out, "extra two") {
 		t.Fatalf("action after the update: %v\n%s", err, out)
 	}
+
+	// Another machine has only the lock, and the registry's hint is in it.
+	lockPath := filepath.Join(filepath.Dir(r.init), "rexd.lock")
+	lock, err := os.ReadFile(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mustRexd("remove", "repos.notes")
+	if err := os.WriteFile(lockPath, lock, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.mustRexd("sync")
+	if out, err := r.runAction("notes_test", "first"); err != nil || !strings.Contains(out, "extra two") {
+		t.Fatalf("action after the sync: %v\n%s", err, out)
+	}
+}
+
+// A registry's manifest makes a plugin with none of its own a full plugin, with
+// config code and an event script the daemon keeps running. An update and a sync
+// keep it. A plugin with its own steps is shown, not installed.
+func TestRegistryManifestAndOwnSteps(t *testing.T) {
+	r := newRig(t)
+	r.setup()
+	r.newSession("first")
+	r.startDaemon()
+	repo := filepath.Join(r.root, "repos", "rex-tint")
+	tint := func(word string) {
+		r.writeFiles(repo, map[string]string{
+			"tint.lua": `rex.action{ name = "tint_test", title = "Tint", run = function() return "tint ` + word + `" end }`,
+			"listener.lua": `local file = io.open(os.getenv("XDG_STATE_HOME") .. "/e2e-marker.txt", "a")
+file:write("listening " .. os.getenv("REXD_PLUGIN_ID") .. "\n")
+file:close()
+rex.on("session_created", function() end)
+`,
+		})
+		r.git(repo, "add", "-A")
+		r.git(repo, "commit", "-qm", word)
+	}
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.git(repo, "init", "-q")
+	tint("one")
+	index := filepath.Join(r.root, "index.json")
+	r.writeFiles(r.root, map[string]string{"index.json": `{"format": 1, "plugins": [
+  {"name": "tint", "title": "Tint", "description": "Tints.", "source": "file://` + repo + `",
+   "manifest": {"config": "tint.lua", "scripts": [{"name": "listener", "path": "listener.lua"}]}},
+  {"name": "prog", "title": "Prog", "description": "A program.", "source": "acme/prog",
+   "install": ["brew install acme/tap/prog", "prog rex install"]}
+]}`})
+	r.env = append(r.env, "REXD_REGISTRY="+index)
+
+	if out := r.mustRexd("install", "tint"); !strings.Contains(out, "Installed repos.rex-tint") {
+		t.Fatalf("install output:\n%s", out)
+	}
+	if out, err := r.runAction("tint_test", "first"); err != nil || !strings.Contains(out, "tint one") {
+		t.Fatalf("action: %v\n%s", err, out)
+	}
+	r.waitMarker("listening repos.rex-tint")
+
+	tint("two")
+	r.mustRexd("update", "repos.rex-tint")
+	if out, err := r.runAction("tint_test", "first"); err != nil || !strings.Contains(out, "tint two") {
+		t.Fatalf("action after the update: %v\n%s", err, out)
+	}
+
+	// Another machine has only the lock.
+	lockPath := filepath.Join(filepath.Dir(r.init), "rexd.lock")
+	lock, err := os.ReadFile(lockPath)
+	if err != nil || !strings.Contains(string(lock), `"overlay"`) {
+		t.Fatalf("lock: %v\n%s", err, lock)
+	}
+	r.mustRexd("remove", "repos.rex-tint")
+	if err := os.WriteFile(lockPath, lock, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.mustRexd("sync")
+	if out, err := r.runAction("tint_test", "first"); err != nil || !strings.Contains(out, "tint two") {
+		t.Fatalf("action after the sync: %v\n%s", err, out)
+	}
+
+	if out, code := r.rexd("install", "prog"); code != 1 || !strings.Contains(out, "own steps") || !strings.Contains(out, "  prog rex install") {
+		t.Fatalf("install of a program, status %d:\n%s", code, out)
+	}
+	if out := r.mustRexd("search", "program"); !strings.Contains(out, "(own steps)") {
+		t.Fatalf("search:\n%s", out)
+	}
 }
 
 // git runs git in a repository the test owns.

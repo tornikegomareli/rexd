@@ -14,7 +14,9 @@ const index = `{
   "format": 1,
   "plugins": [
     {"name": "diffdeck", "title": "DiffDeck", "description": "Git changes in a pane.", "source": "sab1tm/rex-diffdeck", "categories": ["git"], "future": true},
-    {"name": "jira", "title": "Jira", "description": "Pick an issue.", "source": "herenereh/rex-jira", "author": "herenereh"}
+    {"name": "jira", "title": "Jira", "description": "Pick an issue.", "source": "herenereh/rex-jira", "author": "herenereh",
+     "manifest": {"config": "jira.lua", "scripts": [{"name": "watch", "path": "watch.lua"}]}},
+    {"name": "leaf", "title": "Leaf", "description": "Read PDFs.", "source": "acme/leaf", "install": ["brew install leaf"]}
   ]
 }`
 
@@ -43,6 +45,12 @@ func TestFetchAFileFindAndSearch(t *testing.T) {
 	if p, ok := ix.Find("diffdeck"); !ok || p.Source != "sab1tm/rex-diffdeck" {
 		t.Fatalf("Find: %+v %v", p, ok)
 	}
+	if p, _ := ix.Find("jira"); p.Manifest == nil || p.Manifest.Scripts[0].Path != "watch.lua" {
+		t.Fatalf("manifest: %+v", p.Manifest)
+	}
+	if p, _ := ix.Find("leaf"); len(p.Install) != 1 {
+		t.Fatalf("install: %+v", p)
+	}
 	if _, ok := ix.Find("nothing"); ok {
 		t.Error("Find found a plugin that is not there")
 	}
@@ -54,7 +62,7 @@ func TestFetchAFileFindAndSearch(t *testing.T) {
 		return strings.Join(s, ",")
 	}
 	for words, want := range map[string]string{
-		"":              "diffdeck,jira",
+		"":              "diffdeck,jira,leaf",
 		"GIT":           "diffdeck",
 		"pick herenere": "jira",
 		"git jira":      "",
@@ -78,12 +86,12 @@ func TestFetchKeepsACopyForWhenTheRegistryIsDown(t *testing.T) {
 	cache := filepath.Join(t.TempDir(), "cache.json")
 
 	ix, err := Fetch(context.Background(), server.URL, cache)
-	if err != nil || len(ix.Plugins) != 2 || !ix.Saved.IsZero() {
+	if err != nil || len(ix.Plugins) != 3 || !ix.Saved.IsZero() {
 		t.Fatalf("fresh: %+v, %v", ix, err)
 	}
 	up = false
 	ix, err = Fetch(context.Background(), server.URL, cache)
-	if err != nil || len(ix.Plugins) != 2 || ix.Saved.IsZero() {
+	if err != nil || len(ix.Plugins) != 3 || ix.Saved.IsZero() {
 		t.Fatalf("from the copy: %+v, %v", ix, err)
 	}
 	os.Remove(cache)

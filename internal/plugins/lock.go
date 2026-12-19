@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tornikegomareli/rexd/internal/manifest"
 	"github.com/tornikegomareli/rexd/internal/rexconfig"
 	"github.com/tornikegomareli/rexd/internal/state"
 )
@@ -29,6 +30,11 @@ type lockedPlugin struct {
 	Ref     string         `json:"ref,omitempty"`
 	Commit  string         `json:"commit"`
 	Options map[string]any `json:"options,omitempty"`
+	// Module, File and Overlay say how to load a plugin with no manifest, as a
+	// registry said at its install.
+	Module  string            `json:"module,omitempty"`
+	File    string            `json:"file,omitempty"`
+	Overlay *manifest.Overlay `json:"overlay,omitempty"`
 }
 
 // save writes the state, and the lock that follows from it.
@@ -46,7 +52,9 @@ func writeLock(current *state.State, layout rexconfig.Layout) error {
 	lock := lockFile{Plugins: map[string]lockedPlugin{}}
 	for _, p := range current.Plugins {
 		if p.Kind == state.KindGit {
-			lock.Plugins[p.ID] = lockedPlugin{Source: p.Source, Path: p.Path, Ref: p.Ref, Commit: p.Commit, Options: p.Options}
+			hint := p.Hint()
+			lock.Plugins[p.ID] = lockedPlugin{Source: p.Source, Path: p.Path, Ref: p.Ref, Commit: p.Commit, Options: p.Options,
+				Module: hint.Module, File: hint.File, Overlay: hint.Overlay}
 		}
 	}
 	if len(lock.Plugins) == 0 {
@@ -134,7 +142,8 @@ func (m *Manager) syncOne(ctx context.Context, current *state.State, layout rexc
 	client := m.client(current)
 	p, installed := current.Plugins[id]
 	if !installed {
-		src := Source{Kind: state.KindGit, Location: want.Source, Ref: want.Ref, Commit: want.Commit, Path: want.Path}
+		src := Source{Kind: state.KindGit, Location: want.Source, Ref: want.Ref, Commit: want.Commit, Path: want.Path,
+			Hint: manifest.Hint{Module: want.Module, File: want.File, Overlay: want.Overlay}}
 		plugin, err := m.install(ctx, client, current, layout, src, want.Options)
 		if err != nil {
 			return false, "", err

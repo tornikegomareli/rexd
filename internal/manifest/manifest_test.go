@@ -305,6 +305,42 @@ func TestAdoptTheFileAHintNames(t *testing.T) {
 	}
 }
 
+func TestWriteOverlay(t *testing.T) {
+	dir := writeTree(t, "tint.lua", "listener.lua")
+	overlay := &Overlay{Config: "tint.lua", Scripts: []Script{{Name: "listener", Path: "listener.lua"}}}
+	if err := WriteOverlay(dir, "https://github.com/acme/rex-tint.git", "abcdef1234567", overlay); err != nil {
+		t.Fatal(err)
+	}
+	m, warnings, err := Load(dir)
+	if err != nil || len(warnings) > 0 {
+		t.Fatalf("%v %v", warnings, err)
+	}
+	if m.ID != "acme.rex-tint" || m.Version != "abcdef1" || m.Config != "tint.lua" || len(m.Scripts) != 1 || m.Scripts[0].Path != "listener.lua" {
+		t.Fatalf("%+v", m)
+	}
+
+	// A plugin's own manifest wins.
+	own := writeTree(t, "rex/config.lua")
+	if err := os.WriteFile(filepath.Join(own, FileName), []byte("id = \"acme.own\"\nname = \"Own\"\nversion = \"1.0\"\nconfig = \"rex/config.lua\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteOverlay(own, "https://github.com/acme/own", "abcdef1", overlay); err != nil {
+		t.Fatal(err)
+	}
+	if m, _, err := Load(own); err != nil || m.ID != "acme.own" {
+		t.Fatalf("own manifest: %+v, %v", m, err)
+	}
+
+	// An overlay that names a missing file fails the check.
+	missing := writeTree(t, "a.lua")
+	if err := WriteOverlay(missing, "https://github.com/acme/x", "abcdef1", &Overlay{Config: "missing.lua"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Load(missing); err == nil || !strings.Contains(err.Error(), "missing.lua") {
+		t.Errorf("a missing file: %v", err)
+	}
+}
+
 func TestAdoptRefusesWhatIsNoPlugin(t *testing.T) {
 	for name, dir := range map[string]string{
 		"no Lua folder": writeTree(t, "README.md"),

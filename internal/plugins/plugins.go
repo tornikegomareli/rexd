@@ -394,6 +394,7 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 		Path:        src.Path,
 		Main:        man.Main,
 		File:        man.MainFile,
+		Overlay:     src.Hint.Overlay,
 		SourceHash:  sourceHash,
 		Options:     options,
 		Generation:  1,
@@ -463,6 +464,11 @@ func holder(current *state.State, src Source) *state.Plugin {
 // describe reads a plugin's manifest. A plugin with none can still be a Lua module.
 // hint says how to load a plugin with no manifest.
 func (m *Manager) describe(dir, location, commit string, hint manifest.Hint) (*manifest.Manifest, error) {
+	if hint.Overlay != nil {
+		if err := manifest.WriteOverlay(dir, location, commit, hint.Overlay); err != nil {
+			return nil, err
+		}
+	}
 	man, warnings, err := manifest.Load(dir)
 	if errors.Is(err, manifest.ErrNotAPlugin) {
 		return manifest.Adopt(dir, location, commit, hint)
@@ -744,12 +750,7 @@ func (m *Manager) updateOne(ctx context.Context, client rex.Client, current *sta
 	}
 
 	m.printf("Updating %s", p.ID)
-	// A plugin that rexd loads from a file keeps its module name and file.
-	var hint manifest.Hint
-	if p.File != "" {
-		hint = manifest.Hint{Module: p.Main, File: p.File}
-	}
-	man, err = m.describe(work, p.Source, commit, hint)
+	man, err = m.describe(work, p.Source, commit, p.Hint())
 	if err != nil {
 		return result, nil, err
 	}
