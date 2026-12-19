@@ -15,13 +15,13 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/tornikegomareli/rexd/internal/fsutil"
-	"github.com/tornikegomareli/rexd/internal/manifest"
 	"github.com/tornikegomareli/rexd/internal/rex"
 )
 
@@ -150,22 +150,22 @@ func (l Layout) InstallModule(id, source string, link bool) error {
 	return fsutil.CopyFileAtomic(source, target)
 }
 
-// topLoader finds the modules of a plugin with init.lua at its top: the module
-// named name is init.lua, and name.a.b is a/b.lua or a/b/init.lua, in the plugin's
-// folder. Rex's require looks only where package.path says, and no path there
-// gives a folder of any name the name plugins/<name>.
-const topLoader = `local dir, name = rexd.plugin.dir, NAME
+// fileLoader loads the module NAME from FILE in the plugin's folder, and the module
+// NAME.a.b from a/b.lua or a/b/init.lua beside FILE. Rex's require looks only where
+// package.path says, and no path there turns any name into a given file.
+const fileLoader = `local name, main, root = NAME, rexd.plugin.dir .. FILE, rexd.plugin.dir .. ROOT
 table.insert(package.loaders, 2, function(module)
-  local rest
+  local paths
   if module == name then
-    rest = "init"
+    paths = { main }
   elseif module:sub(1, #name + 1) == name .. "." then
-    rest = (module:sub(#name + 2):gsub("%.", "/"))
+    local rest = module:sub(#name + 2):gsub("%.", "/")
+    paths = { root .. "/" .. rest .. ".lua", root .. "/" .. rest .. "/init.lua" }
   else
     return nil
   end
   local tried = ""
-  for _, path in ipairs({ dir .. "/" .. rest .. ".lua", dir .. "/" .. rest .. "/init.lua" }) do
+  for _, path in ipairs(paths) do
     local file = io.open(path)
     if file then
       file:close()
@@ -178,11 +178,13 @@ end)
 `
 
 // WriteStarter writes the config code of a plugin with no manifest. It starts the
-// plugin's Lua module.
-func (l Layout) WriteStarter(id, main string) error {
+// plugin's Lua module main. If file is not empty, main is in that file, relative to
+// the plugin, and the starter loads it from there.
+func (l Layout) WriteStarter(id, main, file string) error {
 	code := fmt.Sprintf("%s It starts %s.\nrequire(%s).setup(rexd.plugin.options)\n", generatedHeader, id, luaString(main))
-	if strings.HasPrefix(main, manifest.TopModule) {
-		loader := strings.Replace(topLoader, "NAME", luaString(main), 1)
+	if file != "" {
+		root := strings.TrimSuffix("/"+path.Dir(file), "/.")
+		loader := strings.NewReplacer("NAME", luaString(main), "FILE", luaString("/"+file), "ROOT", luaString(root)).Replace(fileLoader)
 		code = fmt.Sprintf("%s It starts %s.\n%srequire(name).setup(rexd.plugin.options)\n", generatedHeader, id, loader)
 	}
 	if err := os.MkdirAll(filepath.Dir(l.Module(id)), 0o755); err != nil {

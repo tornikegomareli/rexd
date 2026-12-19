@@ -159,6 +159,9 @@ rexd also installs a repository with no `rex-plugin.toml`, if it holds a Lua mod
 
 - In `rex/lua` or `lua`. This is the format Amber plugins use.
 - In an `init.lua` at the top of the repository. This is the layout most Rex plugins use: people clone the plugin to `plugins/NAME` beside their `init.lua` and load it with `require("plugins.NAME")`. rexd loads it under the same name, so its own `require("plugins.NAME.util")` finds `util.lua`. NAME is the repository's name, or the name a registry lists the plugin under.
+- In the only `.lua` file at the top of the repository, such as `download.lua`. rexd loads it under the file's name, `download`.
+
+A registry entry can name the file and the module name, for a plugin whose files leave them open.
 
 The id comes from the source: `owner.repo` for a repository, without a trailing `.rex`, and `local.folder` for a local folder. The version is the short commit. With several modules, rexd starts the one named after the repository. Such a plugin cannot have event scripts or build steps, because a manifest names those.
 

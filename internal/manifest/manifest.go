@@ -2,6 +2,7 @@
 package manifest
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -55,6 +56,9 @@ type Manifest struct {
 	Build []Build `toml:"build"`
 	// Main is the Lua module to start, for a plugin with no manifest. See Adopt.
 	Main string `toml:"-"`
+	// MainFile is the file of Main, relative to the plugin, when rexd loads Main
+	// with a loader of its own instead of package.path. See Adopt.
+	MainFile string `toml:"-"`
 }
 
 // HasConfig says if the plugin loads code into Rex's config.
@@ -62,23 +66,50 @@ func (m *Manifest) HasConfig() bool {
 	return m.Config != "" || m.Main != ""
 }
 
-// TopModule starts the module name of a plugin with init.lua at its top. People
-// clone such a plugin to plugins/<name> beside init.lua and load it with
-// require("plugins.<name>"), so rexd loads it under the same name.
-const TopModule = "plugins."
+// Hint says how to load a plugin with no manifest, where a registry knows more than
+// the plugin's files say. Every field can be empty.
+type Hint struct {
+	// Listed is the name a registry gives the plugin.
+	Listed string
+	// Module is the name to load the plugin under.
+	Module string
+	// File is the Lua file of Module, relative to the plugin.
+	File string
+}
 
-// Adopt describes a plugin with no manifest: a Lua module with a setup function, in
-// rex/lua or lua, as Amber installs it, or in an init.lua at the plugin's top. The
-// id comes from where the plugin comes from, and commit is its version. listed is
-// the name a registry gives the plugin, or empty.
-func Adopt(dir, location, commit, listed string) (*Manifest, error) {
+var modulePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
+
+// Adopt describes a plugin with no manifest: a Lua module that returns a table with
+// a setup function. rexd looks for the module in this order:
+//
+//   - hint.File, loaded as hint.Module, or under the file's name.
+//   - A module in rex/lua or lua, the format Amber installs.
+//   - init.lua at the plugin's top. People clone such a plugin to plugins/<name>
+//     beside their init.lua and load it as plugins.<name>, so rexd loads it under
+//     that name, with the name the registry lists or the repository's name.
+//     hint.Module overrides it.
+//   - The only .lua file at the top, loaded under its own name or hint.Module.
+//
+// The id comes from where the plugin comes from, and commit is its version.
+func Adopt(dir, location, commit string, hint Hint) (*Manifest, error) {
 	owner, repo := sourceName(location)
 	name := strings.TrimSuffix(repo, ".rex")
 	version := "local"
 	if commit != "" {
 		version = commit[:min(len(commit), 7)]
 	}
+	if hint.Module != "" && !modulePattern.MatchString(hint.Module) {
+		return nil, fmt.Errorf("%q is not a Lua module name", hint.Module)
+	}
 	m := &Manifest{ID: idPart(owner) + "." + idPart(name), Name: repo, Version: version}
+	stem := func(file string) string { return strings.TrimSuffix(filepath.Base(file), ".lua") }
+	if hint.File != "" {
+		if err := checkLuaFile(dir, hint.File); err != nil {
+			return nil, err
+		}
+		m.Main, m.MainFile = cmp.Or(hint.Module, stem(hint.File)), filepath.ToSlash(filepath.Clean(hint.File))
+		return m, nil
+	}
 	modules := luaModules(dir)
 	switch {
 	case len(modules) == 1:
@@ -88,14 +119,14 @@ func Adopt(dir, location, commit, listed string) (*Manifest, error) {
 			return nil, fmt.Errorf("it has several Lua modules (%s) and none is named %s, so rexd cannot tell which one to start; add a %s", strings.Join(modules, ", "), name, FileName)
 		}
 		m.Main = name
+	case checkLuaFile(dir, "init.lua") == nil:
+		m.Main, m.MainFile = cmp.Or(hint.Module, "plugins."+cmp.Or(hint.Listed, idPart(name))), "init.lua"
 	default:
-		if _, err := os.Stat(filepath.Join(dir, "init.lua")); err != nil {
+		top, _ := filepath.Glob(filepath.Join(dir, "*.lua"))
+		if len(top) != 1 {
 			return nil, ErrNotAPlugin
 		}
-		if listed == "" {
-			listed = idPart(name)
-		}
-		m.Main = TopModule + listed
+		m.Main, m.MainFile = cmp.Or(hint.Module, stem(top[0])), filepath.Base(top[0])
 	}
 	return m, nil
 }

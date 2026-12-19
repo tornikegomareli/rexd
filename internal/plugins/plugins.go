@@ -321,7 +321,7 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 	}
 
 	// The working copy has a temporary name, so errors name the source.
-	man, err := m.describe(work, src.Location, commit, src.Listed)
+	man, err := m.describe(work, src.Location, commit, src.Hint)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", src.Location, err)
 	}
@@ -393,6 +393,7 @@ func (m *Manager) install(ctx context.Context, client rex.Client, current *state
 		Commit:      commit,
 		Path:        src.Path,
 		Main:        man.Main,
+		File:        man.MainFile,
 		SourceHash:  sourceHash,
 		Options:     options,
 		Generation:  1,
@@ -460,11 +461,11 @@ func holder(current *state.State, src Source) *state.Plugin {
 }
 
 // describe reads a plugin's manifest. A plugin with none can still be a Lua module.
-// listed is the name a registry gives the plugin, or empty.
-func (m *Manager) describe(dir, location, commit, listed string) (*manifest.Manifest, error) {
+// hint says how to load a plugin with no manifest.
+func (m *Manager) describe(dir, location, commit string, hint manifest.Hint) (*manifest.Manifest, error) {
 	man, warnings, err := manifest.Load(dir)
 	if errors.Is(err, manifest.ErrNotAPlugin) {
-		return manifest.Adopt(dir, location, commit, listed)
+		return manifest.Adopt(dir, location, commit, hint)
 	}
 	if err != nil {
 		return nil, err
@@ -743,9 +744,12 @@ func (m *Manager) updateOne(ctx context.Context, client rex.Client, current *sta
 	}
 
 	m.printf("Updating %s", p.ID)
-	// A plugin with init.lua at its top keeps the name it loads under.
-	listed, _ := strings.CutPrefix(p.Main, manifest.TopModule)
-	man, err = m.describe(work, p.Source, commit, listed)
+	// A plugin that rexd loads from a file keeps its module name and file.
+	var hint manifest.Hint
+	if p.File != "" {
+		hint = manifest.Hint{Module: p.Main, File: p.File}
+	}
+	man, err = m.describe(work, p.Source, commit, hint)
 	if err != nil {
 		return result, nil, err
 	}
@@ -803,6 +807,7 @@ func (m *Manager) updateOne(ctx context.Context, client rex.Client, current *sta
 			p.Version = man.Version
 			p.Commit = commit
 			p.Main = man.Main
+			p.File = man.MainFile
 			p.SourceHash = sourceHash
 			p.Generation++
 			p.UpdatedAt = time.Now()
@@ -879,7 +884,7 @@ func (m *Manager) replaceModule(layout rexconfig.Layout, man *manifest.Manifest,
 		restore = func() error { return fsutil.WriteFileAtomic(target, data, info.Mode().Perm()) }
 	}
 	if man.Main != "" {
-		return restore, layout.WriteStarter(man.ID, man.Main)
+		return restore, layout.WriteStarter(man.ID, man.Main, man.MainFile)
 	}
 	if man.Config == "" {
 		if err := layout.RemoveModule(man.ID); err != nil {

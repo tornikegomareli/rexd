@@ -8,6 +8,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/tornikegomareli/rexd/internal/manifest"
 	"github.com/tornikegomareli/rexd/internal/paths"
 	"github.com/tornikegomareli/rexd/internal/plugins"
 	"github.com/tornikegomareli/rexd/internal/registry"
@@ -66,7 +67,7 @@ func (a *app) fromRegistry(ctx context.Context, arg, ref string) (plugins.Source
 	if err != nil || src.Kind != state.KindGit {
 		return plugins.Source{}, fmt.Errorf("the registry lists %s with the source %q, which rexd cannot install", name, p.Source)
 	}
-	src.Listed = p.Name
+	src.Hint = manifest.Hint{Listed: p.Name, Module: p.Module, File: p.File}
 	return src, nil
 }
 

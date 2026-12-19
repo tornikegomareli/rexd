@@ -42,7 +42,11 @@ type Plugin struct {
 	Source string `json:"source"`
 	// Ref is the branch, tag, commit or version range to install. Empty is the
 	// default branch.
-	Ref        string   `json:"ref,omitempty"`
+	Ref string `json:"ref,omitempty"`
+	// Module and File say how to load a plugin with no manifest, when its files
+	// leave it open: the name it loads under, and its Lua file.
+	Module     string   `json:"module,omitempty"`
+	File       string   `json:"file,omitempty"`
 	Author     string   `json:"author,omitempty"`
 	License    string   `json:"license,omitempty"`
 	Categories []string `json:"categories,omitempty"`

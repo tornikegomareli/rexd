@@ -1301,6 +1301,68 @@ return { setup = function() rex.action{ name = "picker_test", title = "Picker", 
 	}
 }
 
+// writeFiles writes files into dir, making the folders they need.
+func (r *rig) writeFiles(dir string, files map[string]string) {
+	r.t.Helper()
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			r.t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+}
+
+// A plugin that is one Lua file at the top loads under the file's name. One whose
+// file the registry names loads from there, its modules beside it, and an update
+// keeps both.
+func TestPluginInOneFile(t *testing.T) {
+	r := newRig(t)
+	r.setup()
+	r.newSession("first")
+	single := filepath.Join(r.root, "rex-download")
+	r.writeFiles(single, map[string]string{
+		"download.lua": `return { setup = function() rex.action{ name = "download_test", title = "Download", run = function() return "single" end } end }`,
+		"README.md":    "Download things.",
+	})
+	if out := r.mustRexd("install", single); !strings.Contains(out, "Installed local.rex-download") {
+		t.Fatalf("install output:\n%s", out)
+	}
+	if out, err := r.runAction("download_test", "first"); err != nil || !strings.Contains(out, "single") {
+		t.Fatalf("action: %v\n%s", err, out)
+	}
+
+	repo := filepath.Join(r.root, "repos", "notes")
+	r.writeFiles(repo, map[string]string{
+		"rex/notes.lua": `local extra = require("plugins.notes.extra")
+return { setup = function() rex.action{ name = "notes_test", title = "Notes", run = function() return extra end } end }`,
+		"rex/extra.lua":           `return "extra one"`,
+		"lua/for-neovim/init.lua": `return {}`,
+	})
+	r.git(repo, "init", "-q")
+	r.git(repo, "add", ".")
+	r.git(repo, "commit", "-q", "-m", "first")
+	index := filepath.Join(r.root, "index.json")
+	r.writeFiles(r.root, map[string]string{"index.json": `{"format": 1, "plugins": [
+  {"name": "notes", "title": "Notes", "description": "Notes.", "source": "file://` + repo + `", "module": "plugins.notes", "file": "rex/notes.lua"}
+]}`})
+	r.env = append(r.env, "REXD_REGISTRY="+index)
+	if out := r.mustRexd("install", "notes"); !strings.Contains(out, "Installed repos.notes") {
+		t.Fatalf("install output:\n%s", out)
+	}
+	if out, err := r.runAction("notes_test", "first"); err != nil || !strings.Contains(out, "extra one") {
+		t.Fatalf("action: %v\n%s", err, out)
+	}
+	r.writeFiles(repo, map[string]string{"rex/extra.lua": `return "extra two"`})
+	r.git(repo, "commit", "-q", "-am", "second")
+	r.mustRexd("update", "repos.notes")
+	if out, err := r.runAction("notes_test", "first"); err != nil || !strings.Contains(out, "extra two") {
+		t.Fatalf("action after the update: %v\n%s", err, out)
+	}
+}
+
 // git runs git in a repository the test owns.
 func (r *rig) git(dir string, args ...string) {
 	r.t.Helper()

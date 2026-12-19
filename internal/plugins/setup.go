@@ -113,7 +113,7 @@ func resolveConfigPath(ctx context.Context, client rex.Client, flag, saved strin
 func (m *Manager) restoreModules(current *state.State, layout rexconfig.Layout, undo *undoStack) error {
 	for _, p := range current.SortedPlugins() {
 		dir := m.Dirs.Plugin(p.ID)
-		man := &manifest.Manifest{ID: p.ID, Main: p.Main}
+		man := &manifest.Manifest{ID: p.ID, Main: p.Main, MainFile: p.File}
 		if p.Main == "" {
 			var err error
 			if man, _, err = manifest.Load(dir); err != nil {

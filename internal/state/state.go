@@ -63,6 +63,9 @@ type Plugin struct {
 	SourceHash string `json:"source_hash,omitempty"`
 	// Main is the Lua module to start, for a plugin with no manifest.
 	Main string `json:"main,omitempty"`
+	// File is the Lua file of Main, relative to the plugin, when rexd loads it with
+	// a loader of its own.
+	File string `json:"file,omitempty"`
 	// Options are the values set with rexd set: strings, numbers and booleans.
 	Options map[string]any `json:"options,omitempty"`
 	// Generation goes up on every install and update. The daemon restarts a
